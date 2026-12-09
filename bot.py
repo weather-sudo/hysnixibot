@@ -36,6 +36,23 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "./data"))
 STATE_FILE = DATA_DIR / "state.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 
+# ---------- Keyword Links ----------
+# Add or modify keywords and their corresponding links here
+KEYWORD_LINKS = {
+    "آپارات": ("https://www.aparat.com/hysnixi/live", "✨ مشاهده در آپارات ✨"),
+    "aparat": ("https://www.aparat.com/hysnixi/live", "✨ مشاهده در آپارات ✨"),
+    "کیک": ("https://kick.com/hysnixi", "🟢 مشاهده در کیک 🟢"),
+    "kick": ("https://kick.com/hysnixi", "🟢 مشاهده در کیک 🟢"),
+    "تلگرام": ("https://t.me/HysNixi", "💬 کانال تلگرام 💬"),
+    "telegram": ("https://t.me/HysNixi", "💬 کانال تلگرام 💬"),
+    "اینستاگرام": ("https://instagram.com/hysnixi", "📸 صفحه اینستاگرام 📸"),
+    "instagram": ("https://instagram.com/hysnixi", "📸 صفحه اینستاگرام 📸"),
+    "دیسکورد": ("https://discord.gg/RkVkwgzYue", "🎮 سرور دیسکورد 🎮"),
+    "discord": ("https://discord.gg/RkVkwgzYue", "🎮 سرور دیسکورد 🎮"),
+    "روبیکا": ("http://rubika.ir/Hysnixi", "📱 کانال روبیکا 📱"),
+    "rubika": ("http://rubika.ir/Hysnixi", "📱 کانال روبیکا 📱"),
+}
+
 # ---------- Settings & State Management ----------
 def load_json(path: Path, default: dict) -> dict:
     try:
@@ -52,7 +69,7 @@ def save_json(path: Path, data: dict) -> None:
     except Exception as e:
         log.warning("Could not save %s: %s", path, e)
 
-# مقادیر پیش‌فرض
+# Default Settings
 DEFAULT_SETTINGS = {
     "caption": "لاااایوووووممممممم\nخوشحال میشم ببینمتون 🐈",
     "photo": "",
@@ -126,7 +143,6 @@ async def apply_state(app: Application, is_live: bool) -> None:
         link_text = settings.get("link_text", DEFAULT_SETTINGS["link_text"])
         link_url = settings.get("link_url", DEFAULT_SETTINGS["link_url"])
 
-        # ساخت دکمه شیشه‌ای
         keyboard = [[InlineKeyboardButton(link_text, url=link_url)]]
         reply_markup = InlineKeyboardMarkup(keyboard)
 
@@ -162,7 +178,26 @@ async def poll_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     except Exception as e:
         log.exception("apply_state failed: %s", e)
 
-# ---------- Admin helpers ----------
+# ---------- Handlers ----------
+async def handle_keywords(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.message.text:
+        return
+
+    text = update.message.text.lower()
+    
+    for keyword, (url, button_text) in KEYWORD_LINKS.items():
+        if keyword.lower() in text:
+            keyboard = [[InlineKeyboardButton(button_text, url=url)]]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            # Reply to the specific message
+            await update.message.reply_text(
+                "لینک مورد نظر شما:",
+                reply_markup=reply_markup,
+                reply_to_message_id=update.message.message_id
+            )
+            break
+
 def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
 
@@ -196,70 +231,42 @@ async def cmd_open(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def cmd_set_caption(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
-    
-    # استخراج متن دقیق (حفظ فاصله‌ها و اینترها)
     full_text = update.message.text
     parts = full_text.split(maxsplit=1)
-    
     if len(parts) < 2 or not parts[1].strip():
-        await update.effective_message.reply_text(
-            "❌ متن را وارد نکردید!\n"
-            "برای رفتن به خط بعد در تلگرام، از Shift+Enter استفاده کنید.\n\n"
-            "روش استفاده:\n"
-            "/set_caption لاااایوووووممممممم\n"
-            "خوشحال میشم ببینمتون 🐈"
-        )
+        await update.effective_message.reply_text("❌ متن را وارد نکردید!\nبرای رفتن به خط بعد از Shift+Enter استفاده کنید.")
         return
-    
-    text = parts[1]
-    settings["caption"] = text
+    settings["caption"] = parts[1]
     save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text(f"✅ متن جدید ذخیره شد:\n\n{text}")
+    await update.effective_message.reply_text(f"✅ متن جدید ذخیره شد:\n\n{parts[1]}")
 
 async def cmd_set_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
-    
     full_text = update.message.text
     parts = full_text.split(maxsplit=1)
-    
     if len(parts) < 2:
-        await update.effective_message.reply_text(
-            "❌ لینک را وارد نکردید!\n\n"
-            "روش استفاده:\n"
-            "/set_link https://www.aparat.com/hysnixi/live\n\n"
-            "اگر می‌خواهید متن دکمه هم عوض شود:\n"
-            "/set_link https://www.aparat.com/hysnixi/live مشاهده استریم"
-        )
+        await update.effective_message.reply_text("❌ لینک را وارد نکردید!\n/set_link https://... [متن دکمه]")
         return
-    
     link_parts = parts[1].split(maxsplit=1)
     url = link_parts[0]
-    
     if not url.startswith("http"):
-        await update.effective_message.reply_text("❌ لینک باید با http یا https شروع شود.")
+        await update.effective_message.reply_text("❌ لینک باید با http شروع شود.")
         return
-
     settings["link_url"] = url
-    
     if len(link_parts) > 1:
         settings["link_text"] = link_parts[1]
-    
     save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text(f"✅ دکمه لینک آپدیت شد.\nلینک: {url}\nمتن دکمه: {settings.get('link_text')}")
+    await update.effective_message.reply_text(f"✅ دکمه لایو آپدیت شد.\nلینک: {url}\nمتن: {settings.get('link_text')}")
 
 async def cmd_set_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
-    await update.effective_message.reply_text(
-        "🖼 **تغییر عکس:**\n"
-        "کافیه هر عکسی که می‌خوای رو توی همین چت بفرستی تا ربات اون رو برای استریم ذخیره کنه."
-    )
+    await update.effective_message.reply_text("🖼 برای تغییر عکس، فقط هر عکسی رو توی همین چت بفرستید.")
 
 async def handle_any_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
-    photo_id = update.message.photo[-1].file_id
-    settings["photo"] = photo_id
+    settings["photo"] = update.message.photo[-1].file_id
     save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text("✅ عکس جدید برای استریم ذخیره شد.")
+    await update.effective_message.reply_text("✅ عکس جدید ذخیره شد.")
 
 async def cmd_remove_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
@@ -276,9 +283,9 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "▪️ /open — باز کردن دستی گروه\n"
         "▪️ /status — وضعیت ورکر\n\n"
         "⚙️ **تنظیمات استریم:**\n"
-        "▪️ /set_caption — تغییر متن پیام (با Shift+Enter به خط بعد بروید)\n"
-        "▪️ /set_link — تغییر لینک دکمه (و متن دکمه)\n"
-        "▪️ /set_photo — راهنمای عکس (فقط عکس بفرستید)\n"
+        "▪️ /set_caption — تغییر متن پیام\n"
+        "▪️ /set_link — تغییر لینک دکمه\n"
+        "▪️ /set_photo — راهنمای عکس\n"
         "▪️ /remove_photo — حذف عکس"
     )
 
@@ -297,7 +304,11 @@ def main() -> None:
     app.add_handler(CommandHandler("set_photo", cmd_set_photo))
     app.add_handler(CommandHandler("remove_photo", cmd_remove_photo))
     
+    # Photo handler for admin
     app.add_handler(MessageHandler(filters.PHOTO & filters.ChatType.PRIVATE, handle_any_photo))
+    
+    # Keyword handler for group messages
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, handle_keywords))
 
     app.job_queue.run_repeating(poll_job, interval=POLL_INTERVAL, first=5)
 
