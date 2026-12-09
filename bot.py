@@ -196,39 +196,56 @@ async def cmd_open(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def cmd_set_caption(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
-    text = " ".join(context.args)
-    if not text:
-        await update.effective_message.reply_text("❌ متن را وارد نکردید!\nروش استفاده:\n/set_caption لاااایوووووممممممم\nخوشحال میشم ببینمتون")
+    
+    # استخراج متن دقیق (حفظ فاصله‌ها و اینترها)
+    full_text = update.message.text
+    parts = full_text.split(maxsplit=1)
+    
+    if len(parts) < 2 or not parts[1].strip():
+        await update.effective_message.reply_text(
+            "❌ متن را وارد نکردید!\n"
+            "برای رفتن به خط بعد در تلگرام، از Shift+Enter استفاده کنید.\n\n"
+            "روش استفاده:\n"
+            "/set_caption لاااایوووووممممممم\n"
+            "خوشحال میشم ببینمتون 🐈"
+        )
         return
+    
+    text = parts[1]
     settings["caption"] = text
     save_json(SETTINGS_FILE, settings)
     await update.effective_message.reply_text(f"✅ متن جدید ذخیره شد:\n\n{text}")
 
 async def cmd_set_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
-    if len(context.args) < 1:
+    
+    full_text = update.message.text
+    parts = full_text.split(maxsplit=1)
+    
+    if len(parts) < 2:
         await update.effective_message.reply_text(
             "❌ لینک را وارد نکردید!\n\n"
             "روش استفاده:\n"
-            "`/set_link https://www.aparat.com/hysnixi/live`\n\n"
+            "/set_link https://www.aparat.com/hysnixi/live\n\n"
             "اگر می‌خواهید متن دکمه هم عوض شود:\n"
-            "`/set_link https://www.aparat.com/hysnixi/live مشاهده استریم`"
+            "/set_link https://www.aparat.com/hysnixi/live مشاهده استریم"
         )
         return
     
-    url = context.args[0]
+    link_parts = parts[1].split(maxsplit=1)
+    url = link_parts[0]
+    
     if not url.startswith("http"):
         await update.effective_message.reply_text("❌ لینک باید با http یا https شروع شود.")
         return
 
     settings["link_url"] = url
     
-    # اگر متنی بعد از لینک نوشته شده بود، به عنوان اسم دکمه ذخیره کن
-    if len(context.args) > 1:
-        settings["link_text"] = " ".join(context.args[1:])
+    if len(link_parts) > 1:
+        settings["link_text"] = link_parts[1]
     
     save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text(f"✅ دکمه لینک با موفقیت آپدیت شد.\nلینک: {url}\nمتن دکمه: {settings.get('link_text')}")
+    await update.effective_message.reply_text(f"✅ دکمه لینک آپدیت شد.\nلینک: {url}\nمتن دکمه: {settings.get('link_text')}")
 
 async def cmd_set_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
@@ -259,7 +276,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "▪️ /open — باز کردن دستی گروه\n"
         "▪️ /status — وضعیت ورکر\n\n"
         "⚙️ **تنظیمات استریم:**\n"
-        "▪️ /set_caption — تغییر متن پیام\n"
+        "▪️ /set_caption — تغییر متن پیام (با Shift+Enter به خط بعد بروید)\n"
         "▪️ /set_link — تغییر لینک دکمه (و متن دکمه)\n"
         "▪️ /set_photo — راهنمای عکس (فقط عکس بفرستید)\n"
         "▪️ /remove_photo — حذف عکس"
