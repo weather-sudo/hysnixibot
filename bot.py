@@ -5,7 +5,6 @@ from pathlib import Path
 
 try:
     from dotenv import load_dotenv
-
     load_dotenv()
 except ImportError:
     pass
@@ -99,14 +98,8 @@ async def fetch_status():
             if "json" in ctype:
                 data = r.json()
                 for key in (
-                    "live",
-                    "isLive",
-                    "is_live",
-                    "is_streaming",
-                    "streaming",
-                    "status",
-                    "openLive",
-                    "active",
+                    "live", "isLive", "is_live", "is_streaming",
+                    "streaming", "status", "openLive", "active",
                 ):
                     if key in data:
                         v = data[key]
@@ -114,12 +107,7 @@ async def fetch_status():
                             return v
                         if isinstance(v, str):
                             return v.strip().lower() in (
-                                "true",
-                                "1",
-                                "live",
-                                "yes",
-                                "on",
-                                "فعال",
+                                "true", "1", "live", "yes", "on", "فعال",
                             )
                         if isinstance(v, (int, float)):
                             return bool(v)
@@ -196,7 +184,7 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         return
     live = await fetch_status()
     await update.effective_message.reply_text(
-        f"وضعیت زنده از ورکر: {live}\nآخرین وضعیت ذخیره‌شده: {state.get('last_status')}"
+        f"📊 وضعیت زنده از ورکر: {live}\n📌 آخرین وضعیت ذخیره‌شده: {state.get('last_status')}"
     )
 
 
@@ -204,28 +192,28 @@ async def cmd_check(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id):
         return
     await poll_job(context)
-    await update.effective_message.reply_text("بررسی انجام شد.")
+    await update.effective_message.reply_text("✅ بررسی دستی انجام شد.")
 
 
 async def cmd_test(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id):
         return
     await apply_state(context.application, True)
-    await update.effective_message.reply_text("تست: بستن گروه + ارسال پیام انجام شد.")
+    await update.effective_message.reply_text("🧪 تست انجام شد: گروه بسته شد و پیام ارسال گردید.")
 
 
 async def cmd_close(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id):
         return
     await context.bot.set_chat_permissions(chat_id=GROUP_ID, permissions=LOCKED_PERMS)
-    await update.effective_message.reply_text("گروه بسته شد.")
+    await update.effective_message.reply_text("🔒 گروه به صورت دستی بسته شد.")
 
 
 async def cmd_open(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id):
         return
     await context.bot.set_chat_permissions(chat_id=GROUP_ID, permissions=OPEN_PERMS)
-    await update.effective_message.reply_text("گروه باز شد.")
+    await update.effective_message.reply_text("🔓 گروه به صورت دستی باز شد.")
 
 
 async def cmd_set_caption(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -234,12 +222,12 @@ async def cmd_set_caption(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     text = " ".join(context.args)
     if not text:
         await update.effective_message.reply_text(
-            "استفاده: `/set_caption متن دلخواه شما`\nمیتونید از ایموجی‌ها استفاده کنید 😍🔥"
+            "📝 روش استفاده:\n/set_caption متن دلخواه شما\n\nمیتونید از ایموجی‌ها استفاده کنید 😍🔥"
         )
         return
     settings["caption"] = text
     save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text(f"✅ متن جدید ذخیره شد:\n\n{text}")
+    await update.effective_message.reply_text(f"✅ متن جدید با موفقیت ذخیره شد:\n\n{text}")
 
 
 async def cmd_set_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -255,8 +243,8 @@ async def cmd_set_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     # اگر فقط متن /set_photo فرستاده شده باشد
     else:
         await update.effective_message.reply_text(
-            "برای تغییر عکس، کافیه عکس مورد نظرت رو همینجا آپلود کنی و توی کپشنش بنویسی: `/set_photo`\n\n"
-            "برای حذف عکس فعلی هم دستور `/remove_photo` رو بزن."
+            "🖼 برای تغییر عکس، کافیه عکس مورد نظرت رو همینجا آپلود کنی و توی کپشنش بنویسی: /set_photo\n\n"
+            "برای حذف عکس فعلی هم دستور /remove_photo رو بزن."
         )
 
 
@@ -266,24 +254,23 @@ async def cmd_remove_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     settings["photo"] = ""
     save_json(SETTINGS_FILE, settings)
     await update.effective_message.reply_text(
-        "✅ عکس حذف شد. از این به بعد فقط متن ارسال میشه."
+        "🗑 عکس حذف شد. از این به بعد فقط متن ارسال میشه."
     )
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text(
-        "سلام 👋\n"
-        "دستورات مدیریت:\n"
+        "سلام! 👋 من ربات مدیریت استریم هستم.\n\n"
+        "🛠 دستورات مدیریت:\n"
         "/status — وضعیت فعلی ورکر\n"
         "/check — چک دستی وضعیت\n"
         "/test — تست بستن گروه + ارسال پیام\n"
         "/close — بستن دستی گروه\n"
         "/open — باز کردن دستی گروه\n\n"
-        "⚙️ **تنظیمات پیام استریم:**\n"
+        "⚙️ تنظیمات پیام استریم:\n"
         "/set_caption [متن] — تغییر متن پیام\n"
         "/set_photo — برای تغییر عکس، عکس رو با این کپشن بفرست\n"
-        "/remove_photo — حذف عکس",
-        parse_mode="Markdown",
+        "/remove_photo — حذف عکس"
     )
 
 
