@@ -36,48 +36,19 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "./data"))
 STATE_FILE = DATA_DIR / "state.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 
-# ---------- Keyword Links & Text Responses ----------
-# برای هر کلمه کلیدی، یا "url" و "button_text" بذار (برای دکمه)
-# یا "reply_text" بذار (برای جواب متنی ساده)
+# برای نگه داشتن لیست ادمین‌هایی که منتظر ارسال متن/عکس هستند
+AWAITING_CHANGE = set()
+
+# ---------- Keyword Configuration ----------
 KEYWORD_CONFIG = [
-    {
-        "keywords": ["اپارات", "آپارات", "aparat"],
-        "url": "https://www.aparat.com/hysnixi/live",
-        "button_text": "📺 لینک اپارات"
-    },
-    {
-        "keywords": ["اینستا", "اینستاگرام", "instagram"],
-        "url": "https://instagram.com/hysnixi",
-        "button_text": "📸 لینک اینستاگرام"
-    },
-    {
-        "keywords": ["کیک", "kick"],
-        "url": "https://kick.com/hysnixi",
-        "button_text": "🎮 لینک کیک"
-    },
-    {
-        "keywords": ["تلگرام", "telegram"],
-        "url": "https://t.me/HysNixi",
-        "button_text": "✈️ لینک تلگرام"
-    },
-    {
-        "keywords": ["دیسکورد", "discord"],
-        "url": "https://discord.gg/RkVkwgzYue",
-        "button_text": "👾 لینک دیسکورد"
-    },
-    {
-        "keywords": ["روبیکا", "rubika"],
-        "url": "http://rubika.ir/Hysnixi",
-        "button_text": "📱 لینک روبیکا"
-    },
-    {
-        "keywords": ["پرتقال"],
-        "reply_text": "برو از توت بگیر" # این یه جواب متنی ساده هست
-    },
-    {
-        "keywords": ["روغن"],
-        "reply_text": "برو از یاسین بگیر"
-    }
+    {"keywords": ["اپارات", "آپارات", "aparat"], "url": "https://www.aparat.com/hysnixi/live", "button_text": "📺 لینک اپارات"},
+    {"keywords": ["اینستا", "اینستاگرام", "instagram"], "url": "https://instagram.com/hysnixi", "button_text": "📸 لینک اینستاگرام"},
+    {"keywords": ["کیک", "kick"], "url": "https://kick.com/hysnixi", "button_text": "🎮 لینک کیک"},
+    {"keywords": ["تلگرام", "telegram"], "url": "https://t.me/HysNixi", "button_text": "✈️ لینک تلگرام"},
+    {"keywords": ["دیسکورد", "discord"], "url": "https://discord.gg/RkVkwgzYue", "button_text": "👾 لینک دیسکورد"},
+    {"keywords": ["روبیکا", "rubika"], "url": "http://rubika.ir/Hysnixi", "button_text": "📱 لینک روبیکا"},
+    {"keywords": ["پرتقال"], "reply_text": "برو از توت بگیر"},
+    {"keywords": ["روغن"], "reply_text": "برو از یاسین بگیر"}
 ]
 
 # ---------- Settings & State Management ----------
@@ -96,7 +67,6 @@ def save_json(path: Path, data: dict) -> None:
     except Exception as e:
         log.warning("Could not save %s: %s", path, e)
 
-# Default Settings
 DEFAULT_SETTINGS = {
     "caption": "لاااایوووووممممممم\nخوشحال میشم ببینمتون 🐈",
     "photo": "",
@@ -111,19 +81,11 @@ state = load_json(STATE_FILE, {"last_status": None})
 LOCKED_PERMS = ChatPermissions.no_permissions()
 
 OPEN_PERMS = ChatPermissions(
-    can_send_messages=True,
-    can_send_audios=True,
-    can_send_documents=True,
-    can_send_photos=True,
-    can_send_videos=True,
-    can_send_video_notes=True,
-    can_send_voice_notes=True,
-    can_send_polls=True,
-    can_send_other_messages=True,
-    can_add_web_page_previews=True,
-    can_invite_users=True,
-    can_change_info=False,
-    can_pin_messages=False,
+    can_send_messages=True, can_send_audios=True, can_send_documents=True,
+    can_send_photos=True, can_send_videos=True, can_send_video_notes=True,
+    can_send_voice_notes=True, can_send_polls=True, can_send_other_messages=True,
+    can_add_web_page_previews=True, can_invite_users=True,
+    can_change_info=False, can_pin_messages=False,
 )
 
 # ---------- Worker polling ----------
@@ -145,7 +107,6 @@ async def fetch_status():
                 bools = [v for v in data.values() if isinstance(v, bool)]
                 if len(bools) == 1: return bools[0]
                 return None
-
             text = r.text.strip().lower()
             if text in ("true", "1", "live", "yes", "on", "فعال"): return True
             if text in ("false", "0", "off", "no", "غیرفعال"): return False
@@ -207,29 +168,17 @@ async def poll_job(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 # ---------- Handlers ----------
 async def handle_keywords(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.message or not update.message.text:
-        return
-
+    if not update.message or not update.message.text: return
     text = update.message.text.lower()
     
     for config in KEYWORD_CONFIG:
         if any(keyword in text for keyword in config["keywords"]):
-            # اگر برای این کلمه جواب متنی تعریف شده بود
             if "reply_text" in config:
-                await update.message.reply_text(
-                    config["reply_text"],
-                    reply_to_message_id=update.message.message_id
-                )
-            # اگر برای این کلمه لینک و دکمه تعریف شده بود
-            elif "url" in config and "button_text" in config:
+                await update.message.reply_text(config["reply_text"], reply_to_message_id=update.message.message_id)
+            elif "url" in config:
                 keyboard = [[InlineKeyboardButton(config["button_text"], url=config["url"])]]
-                reply_markup = InlineKeyboardMarkup(keyboard)
-                await update.message.reply_text(
-                    "لینک مورد نظر شما:",
-                    reply_markup=reply_markup,
-                    reply_to_message_id=update.message.message_id
-                )
-            break # وقتی یکی رو پیدا کرد، دیگه بقیه رو چک نکن
+                await update.message.reply_text("لینک مورد نظر شما:", reply_markup=InlineKeyboardMarkup(keyboard), reply_to_message_id=update.message.message_id)
+            break
 
 def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
@@ -237,9 +186,7 @@ def is_admin(user_id: int) -> bool:
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
     live = await fetch_status()
-    await update.effective_message.reply_text(
-        f"📊 وضعیت زنده از ورکر: {live}\n📌 آخرین وضعیت ذخیره‌شده: {state.get('last_status')}"
-    )
+    await update.effective_message.reply_text(f"📊 وضعیت زنده از ورکر: {live}\n📌 آخرین وضعیت ذخیره‌شده: {state.get('last_status')}")
 
 async def cmd_test(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
@@ -262,16 +209,48 @@ async def cmd_open(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     except Exception as e:
         await update.effective_message.reply_text(f"❌ خطا: {e}")
 
-async def cmd_set_caption(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+# --- دستور جدید تغییر پیام استریم ---
+async def cmd_change_live(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
-    full_text = update.message.text
-    parts = full_text.split(maxsplit=1)
-    if len(parts) < 2 or not parts[1].strip():
-        await update.effective_message.reply_text("❌ متن را وارد نکردید!\nبرای رفتن به خط بعد از Shift+Enter استفاده کنید.")
+    
+    AWAITING_CHANGE.add(update.effective_user.id)
+    
+    await update.effective_message.reply_text(
+        "🔄 **تغییر پیام استریم**\n\n"
+        "لطفاً روی **همین پیام** (با دکمه Reply) ریپلای بزنید و:\n"
+        "📝 یک **متن** بفرستید تا متن تغییر کند.\n"
+        "🖼 یک **عکس** بفرستید تا عکس تغییر کند.\n\n"
+        "برای انصراف، دستور /cancel را بزنید."
+    )
+
+# --- هندل کردن پاسخ ریپلای ادمین ---
+async def handle_admin_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user_id = update.effective_user.id
+    if not is_admin(user_id) or user_id not in AWAITING_CHANGE:
         return
-    settings["caption"] = parts[1]
-    save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text(f"✅ متن جدید ذخیره شد:\n\n{parts[1]}")
+    
+    # اطمینان از اینکه روی پیام ربات ریپلای زده است
+    if not update.message.reply_to_message or update.message.reply_to_message.from_user.id != context.bot.id:
+        return
+
+    AWAITING_CHANGE.remove(user_id)
+
+    if update.message.photo:
+        settings["photo"] = update.message.photo[-1].file_id
+        save_json(SETTINGS_FILE, settings)
+        await update.message.reply_text("✅ عکس جدید با موفقیت ذخیره شد.")
+    elif update.message.text:
+        settings["caption"] = update.message.text
+        save_json(SETTINGS_FILE, settings)
+        await update.message.reply_text("✅ متن جدید با موفقیت ذخیره شد.")
+    else:
+        await update.message.reply_text("❌ فقط متن یا عکس قابل قبول است. دوباره تلاش کنید.")
+
+async def cmd_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id): return
+    if update.effective_user.id in AWAITING_CHANGE:
+        AWAITING_CHANGE.remove(update.effective_user.id)
+        await update.effective_message.reply_text("❌ عملیات تغییر لغو شد.")
 
 async def cmd_set_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
@@ -291,35 +270,16 @@ async def cmd_set_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     save_json(SETTINGS_FILE, settings)
     await update.effective_message.reply_text(f"✅ دکمه لایو آپدیت شد.\nلینک: {url}\nمتن: {settings.get('link_text')}")
 
-async def cmd_set_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id): return
-    await update.effective_message.reply_text("🖼 برای تغییر عکس، فقط هر عکسی رو توی همین چت بفرستید.")
-
-async def handle_any_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id): return
-    settings["photo"] = update.message.photo[-1].file_id
-    save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text("✅ عکس جدید ذخیره شد.")
-
-async def cmd_remove_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id): return
-    settings["photo"] = ""
-    save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text("🗑 عکس حذف شد.")
-
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text(
         "👋 سلام! من ربات مدیریت استریم هستم.\n\n"
         "🛠 **دستورات ادمین:**\n"
+        "▪️ /change_live — تغییر متن یا عکس استریم (با ریپلای)\n"
+        "▪️ /set_link — تغییر لینک دکمه\n"
         "▪️ /test — تست پیام استریم و بستن گروه\n"
         "▪️ /close — بستن دستی گروه\n"
         "▪️ /open — باز کردن دستی گروه\n"
-        "▪️ /status — وضعیت ورکر\n\n"
-        "⚙️ **تنظیمات استریم:**\n"
-        "▪️ /set_caption — تغییر متن پیام\n"
-        "▪️ /set_link — تغییر لینک دکمه\n"
-        "▪️ /set_photo — راهنمای عکس\n"
-        "▪️ /remove_photo — حذف عکس"
+        "▪️ /status — وضعیت ورکر"
     )
 
 # ---------- Main ----------
@@ -331,16 +291,18 @@ def main() -> None:
     app.add_handler(CommandHandler("test", cmd_test))
     app.add_handler(CommandHandler("close", cmd_close))
     app.add_handler(CommandHandler("open", cmd_open))
-
-    app.add_handler(CommandHandler("set_caption", cmd_set_caption))
+    
+    app.add_handler(CommandHandler("change_live", cmd_change_live))
+    app.add_handler(CommandHandler("cancel", cmd_cancel))
     app.add_handler(CommandHandler("set_link", cmd_set_link))
-    app.add_handler(CommandHandler("set_photo", cmd_set_photo))
-    app.add_handler(CommandHandler("remove_photo", cmd_remove_photo))
     
-    # Photo handler for admin
-    app.add_handler(MessageHandler(filters.PHOTO & filters.ChatType.PRIVATE, handle_any_photo))
+    # هندلر برای گرفتن ریپلای‌های ادمین در چت خصوصی
+    app.add_handler(MessageHandler(
+        filters.REPLY & (filters.TEXT | filters.PHOTO) & filters.ChatType.PRIVATE, 
+        handle_admin_reply
+    ))
     
-    # Keyword handler for group messages
+    # هندلر کلمات کلیدی در گروه
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, handle_keywords))
 
     app.job_queue.run_repeating(poll_job, interval=POLL_INTERVAL, first=5)
