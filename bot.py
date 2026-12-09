@@ -15,6 +15,7 @@ from telegram.ext import (
     Application,
     CommandHandler,
     MessageHandler,
+    CallbackQueryHandler,
     filters,
     ContextTypes,
 )
@@ -29,6 +30,7 @@ log = logging.getLogger("stream-bot")
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 WORKER_URL = os.environ["WORKER_URL"].strip()
 GROUP_ID = int(os.environ["GROUP_ID"])
+CHANNEL_ID = os.environ.get("CHANNEL_ID", "").strip()
 ADMIN_IDS = [int(x) for x in os.environ.get("ADMIN_IDS", "").split(",") if x.strip()]
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL", "30"))
 
@@ -36,7 +38,6 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "./data"))
 STATE_FILE = DATA_DIR / "state.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 
-# برای نگه داشتن لیست ادمین‌هایی که منتظر ارسال متن/عکس هستند
 AWAITING_CHANGE = set()
 
 # ---------- Keyword Configuration ----------
@@ -120,12 +121,8 @@ async def apply_state(app: Application, is_live: bool) -> None:
     bot = app.bot
 
     if is_live:
-        log.info("LIVE=true -> closing group + sending announcement")
-        try:
-            await bot.set_chat_permissions(chat_id=GROUP_ID, permissions=LOCKED_PERMS)
-        except Exception as e:
-            log.error(f"Failed to lock group. Error: {e}")
-
+        log.info("LIVE=true -> sending to channel, locking group & sending to group")
+        
         caption = settings.get("caption", DEFAULT_SETTINGS["caption"])
         photo = settings.get("photo", DEFAULT_SETTINGS["photo"])
         link_text = settings.get("link_text", DEFAULT_SETTINGS["link_text"])
@@ -134,14 +131,32 @@ async def apply_state(app: Application, is_live: bool) -> None:
         keyboard = [[InlineKeyboardButton(link_text, url=link_url)]]
         reply_markup = InlineKeyboardMarkup(keyboard)
 
-        if photo:
+        # 1. Send to Channel
+        if CHANNEL_ID:
             try:
-                await bot.send_photo(chat_id=GROUP_ID, photo=photo, caption=caption, reply_markup=reply_markup)
+                if photo:
+                    await bot.send_photo(chat_id=CHANNEL_ID, photo=photo, caption=caption, reply_markup=reply_markup, parse_mode="HTML")
+                else:
+                    await bot.send_message(chat_id=CHANNEL_ID, text=caption, reply_markup=reply_markup, parse_mode="HTML")
+                log.info("Announcement sent to channel.")
             except Exception as e:
-                log.warning("send_photo failed (%s); sending text only", e)
-                await bot.send_message(chat_id=GROUP_ID, text=caption, reply_markup=reply_markup)
-        else:
-            await bot.send_message(chat_id=GROUP_ID, text=caption, reply_markup=reply_markup)
+                log.error(f"Failed to send to channel. Error: {e}")
+
+        # 2. Lock Group
+        try:
+            await bot.set_chat_permissions(chat_id=GROUP_ID, permissions=LOCKED_PERMS)
+        except Exception as e:
+            log.error(f"Failed to lock group. Error: {e}")
+
+        # 3. Send to Group
+        try:
+            if photo:
+                await bot.send_photo(chat_id=GROUP_ID, photo=photo, caption=caption, reply_markup=reply_markup, parse_mode="HTML")
+            else:
+                await bot.send_message(chat_id=GROUP_ID, text=caption, reply_markup=reply_markup, parse_mode="HTML")
+            log.info("Announcement sent to group.")
+        except Exception as e:
+            log.error(f"Failed to send to group. Error: {e}")
 
     else:
         log.info("LIVE=false -> reopening group")
@@ -166,70 +181,81 @@ async def poll_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     except Exception as e:
         log.exception("apply_state failed: %s", e)
 
-# ---------- Handlers ----------
-async def handle_keywords(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.message or not update.message.text: return
-    text = update.message.text.lower()
-    
-    for config in KEYWORD_CONFIG:
-        if any(keyword in text for keyword in config["keywords"]):
-            if "reply_text" in config:
-                await update.message.reply_text(config["reply_text"], reply_to_message_id=update.message.message_id)
-            elif "url" in config:
-                keyboard = [[InlineKeyboardButton(config["button_text"], url=config["url"])]]
-                await update.message.reply_text("لینک مورد نظر شما:", reply_markup=InlineKeyboardMarkup(keyboard), reply_to_message_id=update.message.message_id)
-            break
+# ---------- Admin Menu (Inline Buttons) ----------
+def get_admin_menu():
+    keyboard = [
+        [InlineKeyboardButton("🔄 تغییر متن یا عکس استریم", callback_data="menu_change_live")],
+        [InlineKeyboardButton("🔗 راهنمای تغییر لینک دکمه", callback_data="menu_set_link_help")],
+        [InlineKeyboardButton("📊 وضعیت ورکر", callback_data="menu_status"), InlineKeyboardButton("🧪 تست استریم", callback_data="menu_test")],
+        [InlineKeyboardButton("🔒 بستن دستی گروه", callback_data="menu_close"), InlineKeyboardButton("🔓 باز کردن دستی گروه", callback_data="menu_open")]
+    ]
+    return InlineKeyboardMarkup(keyboard)
 
-def is_admin(user_id: int) -> bool:
-    return user_id in ADMIN_IDS
-
-async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
-    live = await fetch_status()
-    await update.effective_message.reply_text(f"📊 وضعیت زنده از ورکر: {live}\n📌 آخرین وضعیت ذخیره‌شده: {state.get('last_status')}")
-
-async def cmd_test(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id): return
-    await apply_state(context.application, True)
-    await update.effective_message.reply_text("🧪 تست انجام شد: گروه بسته شد و پیام ارسال گردید.")
-
-async def cmd_close(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id): return
-    try:
-        await context.bot.set_chat_permissions(chat_id=GROUP_ID, permissions=LOCKED_PERMS)
-        await update.effective_message.reply_text("🔒 گروه بسته شد.")
-    except Exception as e:
-        await update.effective_message.reply_text(f"❌ خطا: {e}")
-
-async def cmd_open(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id): return
-    try:
-        await context.bot.set_chat_permissions(chat_id=GROUP_ID, permissions=OPEN_PERMS)
-        await update.effective_message.reply_text("🔓 گروه باز شد.")
-    except Exception as e:
-        await update.effective_message.reply_text(f"❌ خطا: {e}")
-
-# --- دستور جدید تغییر پیام استریم ---
-async def cmd_change_live(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id): return
-    
-    AWAITING_CHANGE.add(update.effective_user.id)
-    
     await update.effective_message.reply_text(
-        "🔄 **تغییر پیام استریم**\n\n"
-        "لطفاً روی **همین پیام** (با دکمه Reply) ریپلای بزنید و:\n"
-        "📝 یک **متن** بفرستید تا متن تغییر کند.\n"
-        "🖼 یک **عکس** بفرستید تا عکس تغییر کند.\n\n"
-        "برای انصراف، دستور /cancel را بزنید."
+        "👋 سلام ادمین عزیز!\n"
+        "برای مدیریت ربات، از <b>دکمه‌های زیر</b> استفاده کنید:",
+        reply_markup=get_admin_menu(),
+        parse_mode="HTML"
     )
 
-# --- هندل کردن پاسخ ریپلای ادمین ---
+async def handle_menu_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    
+    if not is_admin(query.from_user.id):
+        await query.message.reply_text("❌ شما ادمین نیستید.")
+        return
+
+    data = query.data
+
+    if data == "menu_change_live":
+        AWAITING_CHANGE.add(query.from_user.id)
+        await query.message.reply_text(
+            "🔄 <b>تغییر پیام استریم</b>\n\n"
+            "لطفاً روی <b>همین پیام</b> (با دکمه Reply) ریپلای بزنید و:\n"
+            "📝 یک <b>متن</b> بفرستید (برای لینک‌دار کردن از تگ <code>&lt;a href='...'&gt;</code> استفاده کنید).\n"
+            "🖼 یک <b>عکس</b> بفرستید تا عکس تغییر کند.\n\n"
+            "برای انصراف، دستور /cancel را بزنید.",
+            parse_mode="HTML"
+        )
+    elif data == "menu_set_link_help":
+        await query.message.reply_text(
+            "🔗 <b>تنظیم لینک دکمه</b>\n\n"
+            "برای تغییر لینک دکمه شیشه‌ای زیر پیام استریم، کافیه این متن رو کپی کنی، لینک خودت رو جاش بذاری و بفرستی:\n\n"
+            "<code>/set_link https://www.aparat.com/hysnixi/live ✨ مشاهده‌ی لایو ✨</code>",
+            parse_mode="HTML"
+        )
+    elif data == "menu_status":
+        live = await fetch_status()
+        await query.message.reply_text(
+            f"📊 وضعیت زنده از ورکر: <b>{live}</b>\n"
+            f"📌 آخرین وضعیت ذخیره‌شده: <b>{state.get('last_status')}</b>",
+            parse_mode="HTML"
+        )
+    elif data == "menu_test":
+        await apply_state(context.application, True)
+        await query.message.reply_text("🧪 تست انجام شد: پیام به کانال و گروه ارسال شد و گروه بسته شد.")
+    elif data == "menu_close":
+        try:
+            await context.bot.set_chat_permissions(chat_id=GROUP_ID, permissions=LOCKED_PERMS)
+            await query.message.reply_text("🔒 گروه بسته شد.")
+        except Exception as e:
+            await query.message.reply_text(f"❌ خطا در بستن گروه: {e}")
+    elif data == "menu_open":
+        try:
+            await context.bot.set_chat_permissions(chat_id=GROUP_ID, permissions=OPEN_PERMS)
+            await query.message.reply_text("🔓 گروه باز شد.")
+        except Exception as e:
+            await query.message.reply_text(f"❌ خطا در باز کردن گروه: {e}")
+
+# ---------- Other Handlers ----------
 async def handle_admin_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user_id = update.effective_user.id
     if not is_admin(user_id) or user_id not in AWAITING_CHANGE:
         return
     
-    # اطمینان از اینکه روی پیام ربات ریپلای زده است
     if not update.message.reply_to_message or update.message.reply_to_message.from_user.id != context.bot.id:
         return
 
@@ -242,9 +268,12 @@ async def handle_admin_reply(update: Update, context: ContextTypes.DEFAULT_TYPE)
     elif update.message.text:
         settings["caption"] = update.message.text
         save_json(SETTINGS_FILE, settings)
-        await update.message.reply_text("✅ متن جدید با موفقیت ذخیره شد.")
+        try:
+            await update.message.reply_text(f"✅ متن جدید ذخیره شد.\n\nپیش‌نمایش:\n{update.message.text}", parse_mode="HTML")
+        except Exception:
+            await update.message.reply_text(f"✅ متن جدید ذخیره شد.\n\nپیش‌نمایش:\n{update.message.text}")
     else:
-        await update.message.reply_text("❌ فقط متن یا عکس قابل قبول است. دوباره تلاش کنید.")
+        await update.message.reply_text("❌ فقط متن یا عکس قابل قبول است.")
 
 async def cmd_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_admin(update.effective_user.id): return
@@ -270,39 +299,39 @@ async def cmd_set_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     save_json(SETTINGS_FILE, settings)
     await update.effective_message.reply_text(f"✅ دکمه لایو آپدیت شد.\nلینک: {url}\nمتن: {settings.get('link_text')}")
 
-async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.effective_message.reply_text(
-        "👋 سلام! من ربات مدیریت استریم هستم.\n\n"
-        "🛠 **دستورات ادمین:**\n"
-        "▪️ /change_live — تغییر متن یا عکس استریم (با ریپلای)\n"
-        "▪️ /set_link — تغییر لینک دکمه\n"
-        "▪️ /test — تست پیام استریم و بستن گروه\n"
-        "▪️ /close — بستن دستی گروه\n"
-        "▪️ /open — باز کردن دستی گروه\n"
-        "▪️ /status — وضعیت ورکر"
-    )
+async def handle_keywords(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.message.text: return
+    text = update.message.text.lower()
+    for config in KEYWORD_CONFIG:
+        if any(keyword in text for keyword in config["keywords"]):
+            if "reply_text" in config:
+                await update.message.reply_text(config["reply_text"], reply_to_message_id=update.message.message_id)
+            elif "url" in config:
+                keyboard = [[InlineKeyboardButton(config["button_text"], url=config["url"])]]
+                await update.message.reply_text("لینک مورد نظر شما:", reply_markup=InlineKeyboardMarkup(keyboard), reply_to_message_id=update.message.message_id)
+            break
+
+def is_admin(user_id: int) -> bool:
+    return user_id in ADMIN_IDS
 
 # ---------- Main ----------
 def main() -> None:
     app = Application.builder().token(BOT_TOKEN).build()
 
     app.add_handler(CommandHandler("start", cmd_start))
-    app.add_handler(CommandHandler("status", cmd_status))
-    app.add_handler(CommandHandler("test", cmd_test))
-    app.add_handler(CommandHandler("close", cmd_close))
-    app.add_handler(CommandHandler("open", cmd_open))
-    
-    app.add_handler(CommandHandler("change_live", cmd_change_live))
     app.add_handler(CommandHandler("cancel", cmd_cancel))
     app.add_handler(CommandHandler("set_link", cmd_set_link))
     
-    # هندلر برای گرفتن ریپلای‌های ادمین در چت خصوصی
+    # Callback handler for inline buttons
+    app.add_handler(CallbackQueryHandler(handle_menu_callbacks))
+    
+    # Reply handler for changing live message/photo
     app.add_handler(MessageHandler(
         filters.REPLY & (filters.TEXT | filters.PHOTO) & filters.ChatType.PRIVATE, 
         handle_admin_reply
     ))
     
-    # هندلر کلمات کلیدی در گروه
+    # Keyword handler for group
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, handle_keywords))
 
     app.job_queue.run_repeating(poll_job, interval=POLL_INTERVAL, first=5)
