@@ -32,7 +32,6 @@ GROUP_ID = int(os.environ["GROUP_ID"])
 ADMIN_IDS = [int(x) for x in os.environ.get("ADMIN_IDS", "").split(",") if x.strip()]
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL", "30"))
 
-# مسیر ذخیره تنظیمات و وضعیت
 DATA_DIR = Path(os.environ.get("DATA_DIR", "./data"))
 STATE_FILE = DATA_DIR / "state.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
@@ -58,7 +57,6 @@ def save_json(path: Path, data: dict) -> None:
         log.warning("Could not save %s: %s", path, e)
 
 
-# مقادیر پیش‌فرض (اگر توی تلگرام تغییر ندادی، از این‌ها استفاده می‌کنه)
 DEFAULT_SETTINGS = {
     "caption": os.environ.get("STREAM_CAPTION", "🔴 استریم شروع شد! بیا تو چنل"),
     "photo": os.environ.get("STREAM_PHOTO", ""),
@@ -97,32 +95,19 @@ async def fetch_status():
 
             if "json" in ctype:
                 data = r.json()
-                for key in (
-                    "live", "isLive", "is_live", "is_streaming",
-                    "streaming", "status", "openLive", "active",
-                ):
+                for key in ("live", "isLive", "is_live", "is_streaming", "streaming", "status", "openLive", "active"):
                     if key in data:
                         v = data[key]
-                        if isinstance(v, bool):
-                            return v
-                        if isinstance(v, str):
-                            return v.strip().lower() in (
-                                "true", "1", "live", "yes", "on", "فعال",
-                            )
-                        if isinstance(v, (int, float)):
-                            return bool(v)
+                        if isinstance(v, bool): return v
+                        if isinstance(v, str): return v.strip().lower() in ("true", "1", "live", "yes", "on", "فعال")
+                        if isinstance(v, (int, float)): return bool(v)
                 bools = [v for v in data.values() if isinstance(v, bool)]
-                if len(bools) == 1:
-                    return bools[0]
-                log.warning("Unknown worker JSON shape: %s", data)
+                if len(bools) == 1: return bools[0]
                 return None
 
             text = r.text.strip().lower()
-            if text in ("true", "1", "live", "yes", "on", "فعال"):
-                return True
-            if text in ("false", "0", "off", "no", "غیرفعال"):
-                return False
-            log.warning("Unknown worker text: %r", text[:120])
+            if text in ("true", "1", "live", "yes", "on", "فعال"): return True
+            if text in ("false", "0", "off", "no", "غیرفعال"): return False
             return None
     except Exception as e:
         log.warning("Worker fetch failed: %s", e)
@@ -134,7 +119,7 @@ async def apply_state(app: Application, is_live: bool) -> None:
     bot = app.bot
 
     if is_live:
-        log.info("LIVE=true → closing group + sending announcement")
+        log.info("LIVE=true -> closing group + sending announcement")
         await bot.set_chat_permissions(chat_id=GROUP_ID, permissions=LOCKED_PERMS)
 
         caption = settings.get("caption", DEFAULT_SETTINGS["caption"])
@@ -151,25 +136,23 @@ async def apply_state(app: Application, is_live: bool) -> None:
 
         log.info("Group locked and announcement sent.")
     else:
-        log.info("LIVE=false → reopening group")
+        log.info("LIVE=false -> reopening group")
         await bot.set_chat_permissions(chat_id=GROUP_ID, permissions=OPEN_PERMS)
 
 
 # ---------- Scheduled job ----------
 async def poll_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     current = await fetch_status()
-    if current is None:
-        return
+    if current is None: return
 
     prev = state.get("last_status")
-    if prev == current:
-        return
+    if prev == current: return
 
     try:
         await apply_state(context.application, current)
         state["last_status"] = current
         save_json(STATE_FILE, state)
-        log.info("State transition: %s → %s", prev, current)
+        log.info("State transition: %s -> %s", prev, current)
     except Exception as e:
         log.exception("apply_state failed: %s", e)
 
@@ -180,8 +163,7 @@ def is_admin(user_id: int) -> bool:
 
 
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id):
-        return
+    if not is_admin(update.effective_user.id): return
     live = await fetch_status()
     await update.effective_message.reply_text(
         f"📊 وضعیت زنده از ورکر: {live}\n📌 آخرین وضعیت ذخیره‌شده: {state.get('last_status')}"
@@ -189,88 +171,93 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 
 async def cmd_check(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id):
-        return
+    if not is_admin(update.effective_user.id): return
     await poll_job(context)
-    await update.effective_message.reply_text("✅ بررسی دستی انجام شد.")
+    await update.effective_message.reply_text("✅ بررسی دستی وضعیت انجام شد.")
 
 
 async def cmd_test(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id):
-        return
+    if not is_admin(update.effective_user.id): return
     await apply_state(context.application, True)
     await update.effective_message.reply_text("🧪 تست انجام شد: گروه بسته شد و پیام ارسال گردید.")
 
 
 async def cmd_close(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id):
-        return
+    if not is_admin(update.effective_user.id): return
     await context.bot.set_chat_permissions(chat_id=GROUP_ID, permissions=LOCKED_PERMS)
     await update.effective_message.reply_text("🔒 گروه به صورت دستی بسته شد.")
 
 
 async def cmd_open(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id):
-        return
+    if not is_admin(update.effective_user.id): return
     await context.bot.set_chat_permissions(chat_id=GROUP_ID, permissions=OPEN_PERMS)
     await update.effective_message.reply_text("🔓 گروه به صورت دستی باز شد.")
 
 
 async def cmd_set_caption(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id):
-        return
+    if not is_admin(update.effective_user.id): return
     text = " ".join(context.args)
+    
     if not text:
         await update.effective_message.reply_text(
-            "📝 روش استفاده:\n/set_caption متن دلخواه شما\n\nمیتونید از ایموجی‌ها استفاده کنید 😍🔥"
+            "❌ شما هیچ متنی وارد نکردید!\n\n"
+            "📝 روش صحیح استفاده:\n"
+            "`/set_caption این یک متن تستی است`\n\n"
+            "💡 دقت کنید که بین دستور و متن، حتماً یک فاصله (Space) وجود داشته باشد."
         )
         return
+    
     settings["caption"] = text
     save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text(f"✅ متن جدید با موفقیت ذخیره شد:\n\n{text}")
+    await update.effective_message.reply_text(f"✅ متن جدید با موفقیت ذخیره شد:\n\n📝 {text}")
 
 
 async def cmd_set_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id):
-        return
+    if not is_admin(update.effective_user.id): return
+    
+    # این بخش وقتی اجرا میشه که کاربر فقط تایپ کرده /set_photo (بدون عکس)
+    await update.effective_message.reply_text(
+        "🖼 **چگونه عکس را تغییر دهم؟**\n\n"
+        "روش اول (ساده‌ترین راه):\n"
+        "همین الان هر عکسی که می‌خوای رو توی همین چت بفرست. ربات خودش اون رو به عنوان عکس استریم ذخیره می‌کنه!\n\n"
+        "روش دوم:\n"
+        "عکس رو انتخاب کن، توی کپشن (زیرنویس) عکس بنویس `/set_photo` و بفرست.\n\n"
+        "برای حذف عکس فعلی هم دستور `/remove_photo` رو بزن."
+    )
 
-    # اگر دستور /set_photo همراه با عکس فرستاده شده باشد
-    if update.message.photo:
-        photo_id = update.message.photo[-1].file_id
-        settings["photo"] = photo_id
-        save_json(SETTINGS_FILE, settings)
-        await update.effective_message.reply_text("✅ عکس جدید با موفقیت ذخیره شد.")
-    # اگر فقط متن /set_photo فرستاده شده باشد
-    else:
-        await update.effective_message.reply_text(
-            "🖼 برای تغییر عکس، کافیه عکس مورد نظرت رو همینجا آپلود کنی و توی کپشنش بنویسی: /set_photo\n\n"
-            "برای حذف عکس فعلی هم دستور /remove_photo رو بزن."
-        )
+
+# این تابع جدید هر عکسی که ادمین توی چت خصوصی بفرسته رو ذخیره می‌کنه (حتی بدون کپشن)
+async def handle_any_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id): return
+    
+    # گرفتن بهترین کیفیت عکس
+    photo_id = update.message.photo[-1].file_id
+    settings["photo"] = photo_id
+    save_json(SETTINGS_FILE, settings)
+    await update.effective_message.reply_text("✅ عکس جدید با موفقیت ذخیره شد. از این به بعد همراه با پیام استریم ارسال می‌شود.")
 
 
 async def cmd_remove_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update.effective_user.id):
-        return
+    if not is_admin(update.effective_user.id): return
     settings["photo"] = ""
     save_json(SETTINGS_FILE, settings)
-    await update.effective_message.reply_text(
-        "🗑 عکس حذف شد. از این به بعد فقط متن ارسال میشه."
-    )
+    await update.effective_message.reply_text("🗑 عکس حذف شد. از این به بعد هنگام استریم فقط متن ارسال می‌شود.")
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text(
-        "سلام! 👋 من ربات مدیریت استریم هستم.\n\n"
-        "🛠 دستورات مدیریت:\n"
-        "/status — وضعیت فعلی ورکر\n"
-        "/check — چک دستی وضعیت\n"
-        "/test — تست بستن گروه + ارسال پیام\n"
-        "/close — بستن دستی گروه\n"
-        "/open — باز کردن دستی گروه\n\n"
-        "⚙️ تنظیمات پیام استریم:\n"
-        "/set_caption [متن] — تغییر متن پیام\n"
-        "/set_photo — برای تغییر عکس، عکس رو با این کپشن بفرست\n"
-        "/remove_photo — حذف عکس"
+        "👋 سلام! من ربات مدیریت استریم هستم.\n\n"
+        "🛠 **دستورات مدیریت:**\n"
+        "▪️ /status — وضعیت فعلی ورکر\n"
+        "▪️ /check — چک دستی وضعیت\n"
+        "▪️ /test — تست بستن گروه + ارسال پیام\n"
+        "▪️ /close — بستن دستی گروه\n"
+        "▪️ /open — باز کردن دستی گروه\n\n"
+        "⚙️ **تنظیمات پیام استریم:**\n"
+        "▪️ /set_caption [متن] — تغییر متن پیام\n"
+        "▪️ /set_photo — راهنمای تغییر عکس\n"
+        "▪️ /remove_photo — حذف عکس\n\n"
+        "💡 **نکته:** برای تغییر عکس، فقط کافیه هر عکسی رو توی همین چت بفرستی!"
     )
 
 
@@ -285,17 +272,12 @@ def main() -> None:
     app.add_handler(CommandHandler("close", cmd_close))
     app.add_handler(CommandHandler("open", cmd_open))
 
-    # دستورات تنظیمات
     app.add_handler(CommandHandler("set_caption", cmd_set_caption))
-    app.add_handler(CommandHandler("remove_photo", cmd_remove_photo))
-
-    # هندل کردن دستور set_photo هم به صورت متن و هم به صورت کپشن روی عکس
     app.add_handler(CommandHandler("set_photo", cmd_set_photo))
-    app.add_handler(
-        MessageHandler(
-            filters.PHOTO & filters.CaptionRegex(r"^/set_photo"), cmd_set_photo
-        )
-    )
+    app.add_handler(CommandHandler("remove_photo", cmd_remove_photo))
+    
+    # ثبت هندلر جدید برای دریافت هر عکسی از ادمین در چت خصوصی
+    app.add_handler(MessageHandler(filters.PHOTO & filters.ChatType.PRIVATE, handle_any_photo))
 
     app.job_queue.run_repeating(poll_job, interval=POLL_INTERVAL, first=5)
 
