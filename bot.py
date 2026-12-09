@@ -36,22 +36,45 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "./data"))
 STATE_FILE = DATA_DIR / "state.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 
-# ---------- Keyword Links ----------
-# Add or modify keywords and their corresponding links here
-KEYWORD_LINKS = {
-    "آپارات": ("https://www.aparat.com/hysnixi/live", "✨ مشاهده در آپارات ✨"),
-    "aparat": ("https://www.aparat.com/hysnixi/live", "✨ مشاهده در آپارات ✨"),
-    "کیک": ("https://kick.com/hysnixi", "🟢 مشاهده در کیک 🟢"),
-    "kick": ("https://kick.com/hysnixi", "🟢 مشاهده در کیک 🟢"),
-    "تلگرام": ("https://t.me/HysNixi", "💬 کانال تلگرام 💬"),
-    "telegram": ("https://t.me/HysNixi", "💬 کانال تلگرام 💬"),
-    "اینستاگرام": ("https://instagram.com/hysnixi", "📸 صفحه اینستاگرام 📸"),
-    "instagram": ("https://instagram.com/hysnixi", "📸 صفحه اینستاگرام 📸"),
-    "دیسکورد": ("https://discord.gg/RkVkwgzYue", "🎮 سرور دیسکورد 🎮"),
-    "discord": ("https://discord.gg/RkVkwgzYue", "🎮 سرور دیسکورد 🎮"),
-    "روبیکا": ("http://rubika.ir/Hysnixi", "📱 کانال روبیکا 📱"),
-    "rubika": ("http://rubika.ir/Hysnixi", "📱 کانال روبیکا 📱"),
-}
+# ---------- Keyword Links & Text Responses ----------
+# برای هر کلمه کلیدی، یا "url" و "button_text" بذار (برای دکمه)
+# یا "reply_text" بذار (برای جواب متنی ساده)
+KEYWORD_CONFIG = [
+    {
+        "keywords": ["اپارات", "آپارات", "aparat"],
+        "url": "https://www.aparat.com/hysnixi/live",
+        "button_text": "📺 لینک اپارات"
+    },
+    {
+        "keywords": ["اینستا", "اینستاگرام", "instagram"],
+        "url": "https://instagram.com/hysnixi",
+        "button_text": "📸 لینک اینستاگرام"
+    },
+    {
+        "keywords": ["کیک", "kick"],
+        "url": "https://kick.com/hysnixi",
+        "button_text": "🎮 لینک کیک"
+    },
+    {
+        "keywords": ["تلگرام", "telegram"],
+        "url": "https://t.me/HysNixi",
+        "button_text": "✈️ لینک تلگرام"
+    },
+    {
+        "keywords": ["دیسکورد", "discord"],
+        "url": "https://discord.gg/RkVkwgzYue",
+        "button_text": "👾 لینک دیسکورد"
+    },
+    {
+        "keywords": ["روبیکا", "rubika"],
+        "url": "http://rubika.ir/Hysnixi",
+        "button_text": "📱 لینک روبیکا"
+    },
+    {
+        "keywords": ["پرتقال"],
+        "reply_text": "برو از توت بگیر" # این یه جواب متنی ساده هست
+    }
+]
 
 # ---------- Settings & State Management ----------
 def load_json(path: Path, default: dict) -> dict:
@@ -185,18 +208,24 @@ async def handle_keywords(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     text = update.message.text.lower()
     
-    for keyword, (url, button_text) in KEYWORD_LINKS.items():
-        if keyword.lower() in text:
-            keyboard = [[InlineKeyboardButton(button_text, url=url)]]
-            reply_markup = InlineKeyboardMarkup(keyboard)
-            
-            # Reply to the specific message
-            await update.message.reply_text(
-                "لینک مورد نظر شما:",
-                reply_markup=reply_markup,
-                reply_to_message_id=update.message.message_id
-            )
-            break
+    for config in KEYWORD_CONFIG:
+        if any(keyword in text for keyword in config["keywords"]):
+            # اگر برای این کلمه جواب متنی تعریف شده بود
+            if "reply_text" in config:
+                await update.message.reply_text(
+                    config["reply_text"],
+                    reply_to_message_id=update.message.message_id
+                )
+            # اگر برای این کلمه لینک و دکمه تعریف شده بود
+            elif "url" in config and "button_text" in config:
+                keyboard = [[InlineKeyboardButton(config["button_text"], url=config["url"])]]
+                reply_markup = InlineKeyboardMarkup(keyboard)
+                await update.message.reply_text(
+                    "لینک مورد نظر شما:",
+                    reply_markup=reply_markup,
+                    reply_to_message_id=update.message.message_id
+                )
+            break # وقتی یکی رو پیدا کرد، دیگه بقیه رو چک نکن
 
 def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
