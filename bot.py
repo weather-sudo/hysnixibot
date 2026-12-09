@@ -48,11 +48,9 @@ KEYWORD_CONFIG = [
     {"keywords": ["تلگرام", "telegram"], "url": "https://t.me/HysNixi", "button_text": "✈️ لینک تلگرام"},
     {"keywords": ["دیسکورد", "discord"], "url": "https://discord.gg/RkVkwgzYue", "button_text": "👾 لینک دیسکورد"},
     {"keywords": ["روبیکا", "rubika"], "url": "http://rubika.ir/Hysnixi", "button_text": "📱 لینک روبیکا"},
-      {"keywords": ["روغن"], "reply_text": "برو از یاسین بگیر"},
-    {
-        "keywords": ["نون"],
-        "reply_text": "برو از رحیم بگیر"
-    }
+    {"keywords": ["پرتقال"], "reply_text": "برو از توت بگیر"},
+    {"keywords": ["روغن"], "reply_text": "برو از یاسین بگیر"},
+    {"keywords": ["نون"], "reply_text": "برو از رحیم بگیر"}
 ]
 # ---------- Settings & State Management ----------
 def load_json(path: Path, default: dict) -> dict:
