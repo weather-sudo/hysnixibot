@@ -16,6 +16,7 @@ from telegram.ext import (
     CommandHandler,
     MessageHandler,
     CallbackQueryHandler,
+    ChatMemberHandler,
     filters,
     ContextTypes,
 )
@@ -52,6 +53,7 @@ KEYWORD_CONFIG = [
     {"keywords": ["روغن"], "reply_text": "برو از یاسین بگیر"},
     {"keywords": ["نون"], "reply_text": "برو از رحیم بگیر"}
 ]
+
 # ---------- Settings & State Management ----------
 def load_json(path: Path, default: dict) -> dict:
     try:
@@ -72,7 +74,8 @@ DEFAULT_SETTINGS = {
     "caption": "لاااایوووووممممممم\nخوشحال میشم ببینمتون 🐈",
     "photo": "",
     "link_text": "✨ مشاهده‌ی لایو ✨",
-    "link_url": "https://www.aparat.com/hysnixi/live"
+    "link_url": "https://www.aparat.com/hysnixi/live",
+    "welcome_text": "سلام! به جمع ما خوش آمدی 🌟\nامیدوارم اوقات خوشی داشته باشی! 🍍" # متن پیش‌فرض خوش‌آمدگویی
 }
 
 settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
@@ -131,30 +134,25 @@ async def apply_state(app: Application, is_live: bool) -> None:
         keyboard = [[InlineKeyboardButton(link_text, url=link_url)]]
         reply_markup = InlineKeyboardMarkup(keyboard)
 
-        # 1. Send to Channel
         if CHANNEL_ID:
             try:
                 if photo:
                     await bot.send_photo(chat_id=CHANNEL_ID, photo=photo, caption=caption, reply_markup=reply_markup, parse_mode="HTML")
                 else:
                     await bot.send_message(chat_id=CHANNEL_ID, text=caption, reply_markup=reply_markup, parse_mode="HTML")
-                log.info("Announcement sent to channel.")
             except Exception as e:
                 log.error(f"Failed to send to channel. Error: {e}")
 
-        # 2. Lock Group
         try:
             await bot.set_chat_permissions(chat_id=GROUP_ID, permissions=LOCKED_PERMS)
         except Exception as e:
             log.error(f"Failed to lock group. Error: {e}")
 
-        # 3. Send to Group
         try:
             if photo:
                 await bot.send_photo(chat_id=GROUP_ID, photo=photo, caption=caption, reply_markup=reply_markup, parse_mode="HTML")
             else:
                 await bot.send_message(chat_id=GROUP_ID, text=caption, reply_markup=reply_markup, parse_mode="HTML")
-            log.info("Announcement sent to group.")
         except Exception as e:
             log.error(f"Failed to send to group. Error: {e}")
 
@@ -181,10 +179,34 @@ async def poll_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     except Exception as e:
         log.exception("apply_state failed: %s", e)
 
-# ---------- Admin Menu (Inline Buttons) ----------
+# ---------- Welcome New Members in GROUP ----------
+async def handle_new_member(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    # فقط گروه تست را چک می‌کند
+    if update.chat_member.chat.id != GROUP_ID:
+        return
+
+    old_status = update.chat_member.old_chat_member.status
+    new_status = update.chat_member.new_chat_member.status
+    
+    if old_status in ["left", "kicked"] and new_status == "member":
+        user = update.chat_member.new_chat_member.user
+        mention = user.mention_html()
+        welcome_text = settings.get("welcome_text", DEFAULT_SETTINGS["welcome_text"])
+        
+        try:
+            await context.bot.send_message(
+                chat_id=GROUP_ID,
+                text=f"👋 خوش آمدی {mention}!\n\n{welcome_text}",
+                parse_mode="HTML"
+            )
+        except Exception as e:
+            log.error(f"Could not send welcome to group: {e}")
+
+# ---------- Admin Menu ----------
 def get_admin_menu():
     keyboard = [
         [InlineKeyboardButton("🔄 تغییر متن یا عکس استریم", callback_data="menu_change_live")],
+        [InlineKeyboardButton("👋 تغییر متن خوش‌آمدگویی", callback_data="menu_change_welcome")], # دکمه جدید
         [InlineKeyboardButton("🔗 راهنمای تغییر لینک دکمه", callback_data="menu_set_link_help")],
         [InlineKeyboardButton("📊 وضعیت ورکر", callback_data="menu_status"), InlineKeyboardButton("🧪 تست استریم", callback_data="menu_test")],
         [InlineKeyboardButton("🔒 بستن دستی گروه", callback_data="menu_close"), InlineKeyboardButton("🔓 باز کردن دستی گروه", callback_data="menu_open")]
@@ -212,11 +234,21 @@ async def handle_menu_callbacks(update: Update, context: ContextTypes.DEFAULT_TY
 
     if data == "menu_change_live":
         AWAITING_CHANGE.add(query.from_user.id)
+        context.user_data['waiting_for'] = 'live'
         await query.message.reply_text(
             "🔄 <b>تغییر پیام استریم</b>\n\n"
             "لطفاً روی <b>همین پیام</b> (با دکمه Reply) ریپلای بزنید و:\n"
             "📝 یک <b>متن</b> بفرستید (برای لینک‌دار کردن از تگ <code>&lt;a href='...'&gt;</code> استفاده کنید).\n"
             "🖼 یک <b>عکس</b> بفرستید تا عکس تغییر کند.\n\n"
+            "برای انصراف، دستور /cancel را بزنید.",
+            parse_mode="HTML"
+        )
+    elif data == "menu_change_welcome": # هندل کردن دکمه جدید
+        AWAITING_CHANGE.add(query.from_user.id)
+        context.user_data['waiting_for'] = 'welcome'
+        await query.message.reply_text(
+            "👋 <b>تغییر متن خوش‌آمدگویی</b>\n\n"
+            "لطفاً روی <b>همین پیام</b> (با دکمه Reply) ریپلای بزنید و <b>متن جدید</b> را بفرستید.\n\n"
             "برای انصراف، دستور /cancel را بزنید.",
             parse_mode="HTML"
         )
@@ -259,7 +291,22 @@ async def handle_admin_reply(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if not update.message.reply_to_message or update.message.reply_to_message.from_user.id != context.bot.id:
         return
 
+    waiting_for = context.user_data.get('waiting_for', 'live')
+
+    if waiting_for == 'welcome':
+        if update.message.text:
+            settings["welcome_text"] = update.message.text
+            save_json(SETTINGS_FILE, settings)
+            AWAITING_CHANGE.remove(user_id)
+            context.user_data.pop('waiting_for', None)
+            await update.message.reply_text(f"✅ متن خوش‌آمدگویی جدید ذخیره شد:\n\n{update.message.text}")
+        else:
+            await update.message.reply_text("❌ لطفاً فقط یک متن بفرستید.")
+        return
+
+    # منطق تغییر متن/عکس استریم
     AWAITING_CHANGE.remove(user_id)
+    context.user_data.pop('waiting_for', None)
 
     if update.message.photo:
         settings["photo"] = update.message.photo[-1].file_id
@@ -279,6 +326,7 @@ async def cmd_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if not is_admin(update.effective_user.id): return
     if update.effective_user.id in AWAITING_CHANGE:
         AWAITING_CHANGE.remove(update.effective_user.id)
+        context.user_data.pop('waiting_for', None)
         await update.effective_message.reply_text("❌ عملیات تغییر لغو شد.")
 
 async def cmd_set_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -322,17 +370,17 @@ def main() -> None:
     app.add_handler(CommandHandler("cancel", cmd_cancel))
     app.add_handler(CommandHandler("set_link", cmd_set_link))
     
-    # Callback handler for inline buttons
     app.add_handler(CallbackQueryHandler(handle_menu_callbacks))
     
-    # Reply handler for changing live message/photo
     app.add_handler(MessageHandler(
         filters.REPLY & (filters.TEXT | filters.PHOTO) & filters.ChatType.PRIVATE, 
         handle_admin_reply
     ))
     
-    # Keyword handler for group
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, handle_keywords))
+    
+    # هندلر خوش‌آمدگویی به اعضای جدید گروه
+    app.add_handler(ChatMemberHandler(handle_new_member, ChatMemberHandler.CHAT_MEMBER))
 
     app.job_queue.run_repeating(poll_job, interval=POLL_INTERVAL, first=5)
 
